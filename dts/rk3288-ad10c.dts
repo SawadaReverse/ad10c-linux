@@ -1,0 +1,632 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * AD10C wall-powered RK3288 tablet (vendor "rk3288_box", Firefly-derived BSP).
+ * Linux 7.3.3: display, touch, Wi-Fi, audio, GPU, CPU DVFS and body keys work.
+ * Root file system on the SD card; the kernel image goes to the eMMC boot
+ * and/or recovery partition (see README.md).
+ * Values taken from the vendor Android DT (rk-kernel.dtb in the resource partition).
+ */
+
+/dts-v1/;
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/pinctrl/rockchip.h>
+#include <dt-bindings/pwm/pwm.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/input/input.h>
+#include "rk3288.dtsi"
+
+/ {
+	model = "AD10C RK3288 tablet";
+	compatible = "ad10c,rk3288-ad10c", "rockchip,rk3288";
+
+	aliases {
+		mmc0 = &emmc;
+		mmc1 = &sdmmc;
+	};
+
+	chosen {
+		stdout-path = "serial2:115200n8";
+		bootargs = "console=ttyS2,115200n8 console=tty0 root=/dev/mmcblk1p1 rootfstype=ext4 rootwait rw loglevel=7 panic=10 rockchipdrm.dsi_lane_mbps=900 g_ether.dev_addr=02:ad:10:c0:00:02 g_ether.host_addr=02:ad:10:c0:00:01";
+	};
+
+	memory@0 {
+		device_type = "memory";
+		reg = <0x0 0x0 0x0 0x80000000>;
+	};
+
+	/*
+	 * Body buttons: one resistor ladder on SARADC channel 1 (vendor "rockchip,key").
+	 * Vendor 10-bit adc_value at 1.8 V: right 1, enter 170, down 328, back 510,
+	 * left 703, up 839. "back" is the unlabelled red button on the rear.
+	 * Measured 2026-11-25: 0, 171, 327, 511, 701, 841 (idle 1018).
+	 * The buttons sit on the rear. Left/right follow the vendor table, which is as
+	 * seen FROM THE SCREEN SIDE: reaching behind the right edge gives KEY_RIGHT.
+	 * (Looking at the rear they appear mirrored; this is intended.)
+	 * The power switch is a separate slide switch, not a key.
+	 */
+	adc-keys {
+		compatible = "adc-keys";
+		io-channels = <&saradc 1>;
+		io-channel-names = "buttons";
+		keyup-threshold-microvolt = <1800000>;
+		poll-interval = <50>;
+
+		button-right {
+			label = "right";
+			linux,code = <KEY_RIGHT>;
+			press-threshold-microvolt = <2000>;
+		};
+
+		button-enter {
+			label = "enter";
+			linux,code = <KEY_ENTER>;
+			press-threshold-microvolt = <299000>;
+		};
+
+		button-down {
+			label = "down";
+			linux,code = <KEY_DOWN>;
+			press-threshold-microvolt = <577000>;
+		};
+
+		button-back {
+			label = "back";
+			linux,code = <KEY_BACK>;
+			press-threshold-microvolt = <897000>;
+		};
+
+		button-left {
+			label = "left";
+			linux,code = <KEY_LEFT>;
+			press-threshold-microvolt = <1236000>;
+		};
+
+		button-up {
+			label = "up";
+			linux,code = <KEY_UP>;
+			press-threshold-microvolt = <1475000>;
+		};
+	};
+
+	/* Wall powered; no battery. */
+	vcc_sys: regulator-vcc-sys {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc_sys";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+	};
+
+	/* 5 V for the second (host) USB port: vendor usb_control host_drv_gpio = GPIO0_B6 */
+	vcc_host: regulator-vcc-host {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc_host";
+		enable-active-high;
+		gpio = <&gpio0 RK_PB6 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&host_vbus_drv>;
+		regulator-always-on;
+		regulator-boot-on;
+		vin-supply = <&vcc_sys>;
+	};
+
+	/*
+	 * vendor backlight: pwm1 (GPIO7_A1) period 10000 ns, enable GPIO7_A2,
+	 * brightness-levels run 0x9f..0x1c (descending) => inverted PWM.
+	 */
+	backlight: backlight {
+		compatible = "pwm-backlight";
+		pwms = <&pwm1 0 10000 PWM_POLARITY_INVERTED>;
+		enable-gpios = <&gpio7 RK_PA2 GPIO_ACTIVE_HIGH>;
+		brightness-levels = <0 255>;
+		num-interpolated-steps = <255>;
+		default-brightness-level = <160>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&bl_en>;
+	};
+
+	/* AP6212 (BCM43430A1): WL_REG_ON = GPIO4_D4 (vendor WIFI,poweren_gpio) */
+	sdio_pwrseq: sdio-pwrseq {
+		compatible = "mmc-pwrseq-simple";
+		clocks = <&hym8563>;
+		clock-names = "ext_clock";
+		pinctrl-names = "default";
+		pinctrl-0 = <&wifi_enable_h>;
+		reset-gpios = <&gpio4 RK_PD4 GPIO_ACTIVE_LOW>;
+	};
+};
+
+/* GPIO7_A6 = vendor mipi_lcd_bl_en: just keep it on */
+&gpio7 {
+	lcd-bl-en-hog {
+		gpio-hog;
+		gpios = <RK_PA6 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "lcd_bl_en";
+	};
+};
+
+&pwm1 {
+	status = "okay";
+};
+
+&vopb {
+	status = "okay";
+};
+
+&vopb_mmu {
+	status = "okay";
+};
+
+&vopl {
+	status = "okay";
+};
+
+&vopl_mmu {
+	status = "okay";
+};
+
+&mipi_dsi {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	panel@0 {
+		compatible = "ad10c,rk3288-panel";
+		reg = <0>;
+		backlight = <&backlight>;
+		power-supply = <&vcc_io>;
+		enable-gpios = <&gpio7 RK_PA3 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&gpio7 RK_PA5 GPIO_ACTIVE_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&lcd_pins>;
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&mipi_out_panel>;
+			};
+		};
+	};
+};
+
+&mipi_out {
+	mipi_out_panel: endpoint {
+		remote-endpoint = <&panel_in>;
+	};
+};
+
+/* vendor gt9xx@5d on i2c4: irq GPIO7_A7, rst GPIO7_B0 */
+&i2c4 {
+	clock-frequency = <400000>;
+	status = "okay";
+
+	touchscreen@5d {
+		compatible = "goodix,gt911";
+		reg = <0x5d>;
+		interrupt-parent = <&gpio7>;
+		interrupts = <RK_PA7 IRQ_TYPE_EDGE_FALLING>;
+		irq-gpios = <&gpio7 RK_PA7 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&gpio7 RK_PB0 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&ts_pins>;
+		/* raw X runs bottom->top, raw Y runs right->left (measured 2026-11-09) */
+		touchscreen-inverted-x;
+		touchscreen-inverted-y;
+		touchscreen-swapped-x-y;
+	};
+};
+
+&pinctrl {
+	lcd {
+		bl_en: bl-en {
+			rockchip,pins = <7 RK_PA2 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+		lcd_pins: lcd-pins {
+			rockchip,pins = <7 RK_PA3 RK_FUNC_GPIO &pcfg_pull_none>,
+					<7 RK_PA5 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+
+	touch {
+		ts_pins: ts-pins {
+			rockchip,pins = <7 RK_PA7 RK_FUNC_GPIO &pcfg_pull_none>,
+					<7 RK_PB0 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+
+	usb-host {
+		host_vbus_drv: host-vbus-drv {
+			rockchip,pins = <0 RK_PB6 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+
+	wifi {
+		wifi_enable_h: wifi-enable-h {
+			rockchip,pins = <4 RK_PD4 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+};
+
+/* vendor: sdio_vref = 1800 mV, apio3 domain "vccio_wl" */
+&io_domains {
+	sdcard-supply = <&vccio_sd>;
+	wifi-supply = <&vcc_18>;
+	status = "okay";
+};
+
+&sdio0 {
+	bus-width = <4>;
+	cap-sd-highspeed;
+	cap-sdio-irq;
+	keep-power-in-suspend;
+	mmc-pwrseq = <&sdio_pwrseq>;
+	non-removable;
+	pinctrl-names = "default";
+	pinctrl-0 = <&sdio0_bus4>, <&sdio0_cmd>, <&sdio0_clk>;
+	vmmc-supply = <&vcca_33a>;	/* vendor power_pmu_regulator = act_ldo3 */
+	vqmmc-supply = <&vcc_18>;
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	brcmf: wifi@1 {
+		compatible = "brcm,bcm4329-fmac";
+		reg = <1>;
+	};
+};
+
+/*
+ * vdd_arm is an EUP3265 buck at i2c0 0x1c: register-compatible with TCS4525
+ * (ID 12, VSEL0=0x11 / VSEL1=0x10, 600 mV + 6.25 mV/step).  Measured under
+ * Android: VSEL0 (0x11) tracks DVFS (312 MHz 0xb0=0.90 V, 1512 MHz 0xf8=1.35 V),
+ * VSEL1 stays 0xd8 => suspend-voltage-selector = <1>.
+ * OPPs below = vendor runtime table (pvtm-operating-points), capped at 1512 MHz.
+ */
+&cpu0 {
+	cpu0-supply = <&vdd_cpu>;
+	operating-points-v2 = <&ad10c_cpu_opp>;
+};
+&cpu1 { operating-points-v2 = <&ad10c_cpu_opp>; };
+&cpu2 { operating-points-v2 = <&ad10c_cpu_opp>; };
+&cpu3 { operating-points-v2 = <&ad10c_cpu_opp>; };
+
+/ {
+	ad10c_cpu_opp: opp-table-ad10c-cpu {
+		compatible = "operating-points-v2";
+		opp-shared;
+
+		opp-312000000 { opp-hz = /bits/ 64 <312000000>; opp-microvolt = <900000>; };
+		opp-408000000 { opp-hz = /bits/ 64 <408000000>; opp-microvolt = <900000>; };
+		opp-600000000 { opp-hz = /bits/ 64 <600000000>; opp-microvolt = <1000000>; };
+		opp-696000000 { opp-hz = /bits/ 64 <696000000>; opp-microvolt = <1000000>; };
+		opp-816000000 { opp-hz = /bits/ 64 <816000000>; opp-microvolt = <1050000>; };
+		opp-1008000000 { opp-hz = /bits/ 64 <1008000000>; opp-microvolt = <1100000>; };
+		opp-1200000000 { opp-hz = /bits/ 64 <1200000000>; opp-microvolt = <1150000>; };
+		opp-1416000000 { opp-hz = /bits/ 64 <1416000000>; opp-microvolt = <1250000>; };
+		opp-1512000000 { opp-hz = /bits/ 64 <1512000000>; opp-microvolt = <1350000>; };
+	};
+};
+
+&i2c0 {
+	clock-frequency = <400000>;
+	status = "okay";
+
+	vdd_cpu: regulator@1c {
+		compatible = "tcs,tcs4525";
+		reg = <0x1c>;
+		fcs,suspend-voltage-selector = <1>;
+		regulator-name = "vdd_arm";
+		regulator-min-microvolt = <712500>;
+		regulator-max-microvolt = <1390000>;
+		regulator-always-on;
+		regulator-boot-on;
+		vin-supply = <&vcc_sys>;
+	};
+
+	vdd_gpu: regulator@10 {
+		compatible = "tcs,tcs4525";
+		reg = <0x10>;
+		fcs,suspend-voltage-selector = <1>;
+		regulator-name = "vdd_gpu";
+		regulator-min-microvolt = <900000>;
+		regulator-max-microvolt = <1250000>;
+		regulator-always-on;
+		regulator-boot-on;
+		vin-supply = <&vcc_sys>;
+	};
+
+	/* vendor: rtc@51, irq_gpio GPIO7_A4 falling */
+	hym8563: rtc@51 {
+		compatible = "haoyu,hym8563";
+		reg = <0x51>;
+		#clock-cells = <0>;
+		clock-output-names = "xin32k";
+		interrupt-parent = <&gpio7>;
+		interrupts = <RK_PA4 IRQ_TYPE_EDGE_FALLING>;
+	};
+
+	/* Vendor regulator@N -> act_dcdc1..4, act_ldo1..8 == REG1..REG12. */
+	act8846: pmic@5a {
+		compatible = "active-semi,act8846";
+		reg = <0x5a>;
+
+		vp1-supply = <&vcc_sys>;
+		vp2-supply = <&vcc_sys>;
+		vp3-supply = <&vcc_sys>;
+		vp4-supply = <&vcc_sys>;
+		inl1-supply = <&vcc_sys>;
+		inl2-supply = <&vcc_sys>;
+		inl3-supply = <&vcc_20>;
+
+		regulators {
+			vcc_ddr: REG1 {
+				regulator-name = "vcc_ddr";
+				regulator-min-microvolt = <1200000>;
+				regulator-max-microvolt = <1200000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			vcc_io: REG2 {
+				regulator-name = "vcc_io";
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			/* vendor range 0.7-1.5 V; keep whatever the loader set */
+			vdd_log: REG3 {
+				regulator-name = "vdd_log";
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			vcc_20: REG4 {
+				regulator-name = "vcc_20";
+				regulator-min-microvolt = <2000000>;
+				regulator-max-microvolt = <2000000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			/* vendor allows 1.8-3.3 V; pin to 3.3 V (no UHS) for now */
+			vccio_sd: REG5 {
+				regulator-name = "vccio_sd";
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			vdd10_lcd: REG6 {
+				regulator-name = "vdd10_lcd";
+				regulator-min-microvolt = <1050000>;
+				regulator-max-microvolt = <1050000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			vcca_33a: REG7 {
+				regulator-name = "act_ldo3";
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			vcca_33b: REG8 {
+				regulator-name = "act_ldo4";
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			vcc_33c: REG9 {
+				regulator-name = "act_ldo5";
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			vdd_10: REG10 {
+				regulator-name = "act_ldo6";
+				regulator-min-microvolt = <1100000>;
+				regulator-max-microvolt = <1100000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			vcc_18: REG11 {
+				regulator-name = "act_ldo7";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			vcc18_lcd: REG12 {
+				regulator-name = "act_ldo8";
+				regulator-min-microvolt = <1850000>;
+				regulator-max-microvolt = <1850000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+		};
+	};
+};
+
+&emmc {
+	bus-width = <8>;
+	cap-mmc-highspeed;
+	disable-wp;
+	non-removable;
+	pinctrl-names = "default";
+	pinctrl-0 = <&emmc_clk>, <&emmc_cmd>, <&emmc_pwr>, <&emmc_bus8>;
+	vmmc-supply = <&vcc_io>;
+	status = "okay";
+};
+
+&sdmmc {
+	bus-width = <4>;
+	cap-sd-highspeed;
+	broken-cd;			/* vendor DT polls the card too */
+	disable-wp;
+	pinctrl-names = "default";
+	pinctrl-0 = <&sdmmc_clk>, <&sdmmc_cmd>, <&sdmmc_cd>, <&sdmmc_bus4>;
+	vmmc-supply = <&vcc_io>;
+	vqmmc-supply = <&vccio_sd>;
+	status = "okay";
+};
+
+&saradc {
+	vref-supply = <&vcc_18>;
+	status = "okay";
+};
+
+&tsadc {
+	rockchip,hw-tshut-mode = <0>;		/* CRU reset */
+	rockchip,hw-tshut-polarity = <0>;
+	status = "okay";
+};
+
+&uart2 {
+	status = "okay";
+};
+
+&usbphy {
+	status = "okay";
+};
+
+/*
+ * Second USB port (host). Vendor DT enables both the EHCI/OHCI pair and the
+ * dwc2 host1 controller; which one is wired to the port is not known yet.
+ */
+&usb_host0_ehci {
+	status = "okay";
+};
+
+&usb_host0_ohci {
+	status = "okay";
+};
+
+&usb_host1 {
+	status = "okay";
+};
+
+/* The port wired to the PC (adb under Android). */
+&usb_otg {
+	dr_mode = "peripheral";
+	status = "okay";
+};
+
+&wdt {
+	status = "okay";
+};
+
+/*
+ * Mali-T764 (panfrost).  vdd_gpu = second EUP3265 at i2c0 0x10 (TCS4526, id 0).
+ * Measured under Android by locking mali DVFS: VSEL0 (0x11) tracks the clock
+ * (198 MHz 0xb8=0.95 V, 297 0xc0=1.00 V, 417 0xd8=1.15 V, 480 0xe0=1.20 V),
+ * VSEL1 (0x10) stays 0xb0 => suspend-voltage-selector = <1>.
+ * OPPs = vendor table, limited to what mainline clocks can hit (max 400 MHz).
+ */
+&gpu {
+	mali-supply = <&vdd_gpu>;
+	operating-points-v2 = <&ad10c_gpu_opp>;
+	status = "okay";
+};
+
+/ {
+	ad10c_gpu_opp: opp-table-ad10c-gpu {
+		compatible = "operating-points-v2";
+
+		opp-198000000 { opp-hz = /bits/ 64 <198000000>; opp-microvolt = <950000>; };
+		opp-297000000 { opp-hz = /bits/ 64 <297000000>; opp-microvolt = <1000000>; };
+		/*
+		 * vendor 417/480 MHz need NPLL tweaks / the USB PHY 480M clock; the
+		 * best mainline rate below them is CPLL 400 MHz, run at vendor's
+		 * 417 MHz voltage.
+		 */
+		opp-400000000 { opp-hz = /bits/ 64 <400000000>; opp-microvolt = <1150000>; };
+	};
+};
+
+/* Audio: vendor es8323@10 on i2c2, I2S0, spk-con-gpio GPIO7_B7, hp-det GPIO8_B1 */
+/ {
+	/*
+	 * One analog path, two enables (vendor spk_gpio / earphone_gpio): with the
+	 * speaker amp on, everything goes to the speaker; the 3.5 mm jack only
+	 * plays when GPIO7_B7 (spk) is low and GPIO8_B0 (earphone) is high.
+	 */
+	spk_amp: audio-amplifier-spk {
+		compatible = "simple-audio-amplifier";
+		enable-gpios = <&gpio7 RK_PB7 GPIO_ACTIVE_HIGH>;
+		sound-name-prefix = "SPK";
+	};
+
+	hp_amp: audio-amplifier-hp {
+		compatible = "simple-audio-amplifier";
+		enable-gpios = <&gpio8 RK_PB0 GPIO_ACTIVE_HIGH>;
+		sound-name-prefix = "HP";
+	};
+
+	sound {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "AD10C-ES8323";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,mclk-fs = <256>;
+		simple-audio-card,hp-det-gpios = <&gpio8 RK_PB1 GPIO_ACTIVE_LOW>;
+		simple-audio-card,aux-devs = <&spk_amp>, <&hp_amp>;
+		simple-audio-card,pin-switches = "Speaker", "Headphones";
+		simple-audio-card,widgets =
+			"Speaker", "Speaker",
+			"Headphone", "Headphones";
+		simple-audio-card,routing =
+			"SPK INL", "LOUT2",
+			"SPK INR", "ROUT2",
+			"Speaker", "SPK OUTL",
+			"Speaker", "SPK OUTR",
+			/* jack and speaker both hang off output 2; output 1 is unused */
+			"HP INL", "LOUT2",
+			"HP INR", "ROUT2",
+			"Headphones", "HP OUTL",
+			"Headphones", "HP OUTR";
+
+		simple-audio-card,cpu {
+			sound-dai = <&i2s>;
+		};
+
+		simple-audio-card,codec {
+			sound-dai = <&es8323>;
+		};
+	};
+};
+
+&i2c2 {
+	status = "okay";
+
+	es8323: audio-codec@10 {
+		/* ES8323: es8328 driver + the two vendor-only init writes (see es8328.c) */
+		compatible = "everest,es8323", "everest,es8328";
+		reg = <0x10>;
+		#sound-dai-cells = <0>;
+		AVDD-supply = <&vcca_33a>;
+		DVDD-supply = <&vcc_io>;
+		HPVDD-supply = <&vcca_33a>;
+		PVDD-supply = <&vcc_io>;
+		clocks = <&cru SCLK_I2S0_OUT>;
+		/* es8328 only accepts 11.2896/12.288/22.5792/24.576 MHz MCLK */
+		/* sclk_i2s0 sets i2s_pre (via i2s_frac); the clkout mux then picks i2s_pre */
+		assigned-clocks = <&cru SCLK_I2S0>, <&cru SCLK_I2S0_OUT>;
+		assigned-clock-rates = <12288000>, <12288000>;
+	};
+};
+
+&i2s {
+	#sound-dai-cells = <0>;
+	status = "okay";
+};

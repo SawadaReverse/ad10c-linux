@@ -1,0 +1,7 @@
+# AD10C Goodix GT9271 calibration (measured 2026-11-10 against Android Auto icons).
+# Screen y (landscape, 800 px) comes from the controller's MT X axis, inverted
+# (driver swap/invert + sway output transform 90). It is stretched about the panel:
+#   reported_screen_y = 1.12 * actual_y - 27.6
+# Corrected on the device axis in libinput normalized coords:
+#   x' = 0.8929 * x + 0.0763   (y untouched; it maps to screen x, which is accurate)
+ACTION=="add|change", KERNEL=="event*", ATTRS{name}=="Goodix Capacitive TouchScreen", ENV{LIBINPUT_CALIBRATION_MATRIX}="0.8929 0 0.0763 0 1 0"

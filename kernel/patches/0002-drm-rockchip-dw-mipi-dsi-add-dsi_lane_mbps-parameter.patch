@@ -1,0 +1,33 @@
+From: SawadaReverse <SawadaReverse@users.noreply.github.com>
+Subject: [PATCH] drm/rockchip: dw-mipi-dsi: add dsi_lane_mbps module parameter
+
+Lets the D-PHY lane rate be forced from the kernel command line
+(rockchipdrm.dsi_lane_mbps=900 matches the vendor BSP). 0 keeps the
+automatic calculation.
+---
+diff --git a/drivers/gpu/drm/rockchip/dw-mipi-dsi-rockchip.c b/drivers/gpu/drm/rockchip/dw-mipi-dsi-rockchip.c
+index 268d4993a..871a8173a 100644
+--- a/drivers/gpu/drm/rockchip/dw-mipi-dsi-rockchip.c
++++ b/drivers/gpu/drm/rockchip/dw-mipi-dsi-rockchip.c
+@@ -555,6 +555,11 @@ static void dw_mipi_dsi_phy_power_off(void *priv_data)
+ 	phy_power_off(dsi->phy);
+ }
+ 
++/* AD10C bring-up: force the D-PHY lane rate (vendor BSP runs 900 Mbps). 0 = auto */
++static unsigned int dsi_lane_mbps;
++module_param(dsi_lane_mbps, uint, 0644);
++MODULE_PARM_DESC(dsi_lane_mbps, "override DSI lane rate in Mbps (0 = auto)");
++
+ static int
+ dw_mipi_dsi_get_lane_mbps(void *priv_data, const struct drm_display_mode *mode,
+ 			  unsigned long mode_flags, u32 lanes, u32 format,
+@@ -591,6 +596,9 @@ dw_mipi_dsi_get_lane_mbps(void *priv_data, const struct drm_display_mode *mode,
+ 			DRM_DEV_ERROR(dsi->dev,
+ 				      "DPHY clock frequency is out of range\n");
+ 	}
++	if (dsi_lane_mbps && dsi_lane_mbps < max_mbps)
++		target_mbps = dsi_lane_mbps;
++	DRM_DEV_INFO(dsi->dev, "lane rate target %u Mbps\n", target_mbps);
+ 
+ 	/* for external phy only a the mipi_dphy_config is necessary */
+ 	if (dsi->phy) {

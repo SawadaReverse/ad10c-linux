@@ -1,0 +1,37 @@
+From: SawadaReverse <SawadaReverse@users.noreply.github.com>
+Subject: [PATCH] ASoC: es8328: initialise ES8323-specific registers
+
+On ES8323 the DAC stays silent unless reg 0x2b bit 7 (shared LRCK) and
+reg 0x07 = 0x7c are set, as the vendor driver does. Apply them when the
+node is compatible with "everest,es8323".
+---
+diff --git a/sound/soc/codecs/es8328.c b/sound/soc/codecs/es8328.c
+index aaa6646ad..64a133024 100644
+--- a/sound/soc/codecs/es8328.c
++++ b/sound/soc/codecs/es8328.c
+@@ -10,6 +10,7 @@
+ #include <linux/clk.h>
+ #include <linux/delay.h>
+ #include <linux/module.h>
++#include <linux/of.h>
+ #include <linux/pm.h>
+ #include <linux/regmap.h>
+ #include <linux/slab.h>
+@@ -836,6 +837,17 @@ static int es8328_component_probe(struct snd_soc_component *component)
+ 		goto clk_fail;
+ 	}
+ 
++	/*
++	 * ES8323 (register compatible otherwise): the vendor driver sets
++	 * reg 0x2b bit 7 so the DAC runs off the shared ADC/DAC LRCK, and
++	 * reg 0x07 = 0x7c. Left at reset values the DAC stays silent; this
++	 * used to go unnoticed because Android set them before a warm reboot.
++	 */
++	if (of_device_is_compatible(component->dev->of_node, "everest,es8323")) {
++		snd_soc_component_write(component, ES8328_DACCONTROL21, 0x80);
++		snd_soc_component_write(component, ES8328_ANAVOLMANAG, 0x7c);
++	}
++
+ 	return 0;
+ 
+ clk_fail:

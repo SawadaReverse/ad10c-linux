@@ -1,0 +1,27 @@
+From: SawadaReverse <SawadaReverse@users.noreply.github.com>
+Subject: [PATCH] drm/bridge: dw-mipi-dsi: round down lbcc in burst mode
+
+In burst mode the DSI line must not be longer than the DPI line, otherwise
+the payload FIFO drifts and overflows every line and the panel stays black.
+On RK3288 the 75 MHz mode gets dclk 74.25 MHz, so rounding HLINE up gives
+1510 (black) instead of 1509 (picture).
+---
+diff --git a/drivers/gpu/drm/bridge/synopsys/dw-mipi-dsi.c b/drivers/gpu/drm/bridge/synopsys/dw-mipi-dsi.c
+index 5dd475fca..df24b8aca 100644
+--- a/drivers/gpu/drm/bridge/synopsys/dw-mipi-dsi.c
++++ b/drivers/gpu/drm/bridge/synopsys/dw-mipi-dsi.c
+@@ -800,7 +800,13 @@ static u32 dw_mipi_dsi_get_hcomponent_lbcc(struct dw_mipi_dsi *dsi,
+ 
+ 	frac = lbcc % mode->clock;
+ 	lbcc = lbcc / mode->clock;
+-	if (frac)
++	/*
++	 * In burst mode the DSI line must not be longer than the DPI line,
++	 * otherwise the payload FIFO drifts and overflows every line and
++	 * the panel shows nothing (seen on RK3288 with dclk 74.25 MHz for a
++	 * 75 MHz mode: HLINE 1510 -> black, 1509 -> picture).  Round down.
++	 */
++	if (frac && !(dsi->mode_flags & MIPI_DSI_MODE_VIDEO_BURST))
+ 		lbcc++;
+ 
+ 	minimum_lbcc = dw_mipi_dsi_get_minimum_lbcc(dsi);

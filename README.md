@@ -161,5 +161,5 @@ recoverable over USB.
 
 ## License
 
-Kernel patches and the panel driver: GPL-2.0 (as part of Linux).
-Device tree: GPL-2.0+ OR MIT (SPDX header in the file).
+Everything in this repository is licensed under the GNU General Public
+License, version 2 (see `LICENSE`), and comes with no warranty.
